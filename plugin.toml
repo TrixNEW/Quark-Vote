@@ -1,4 +1,4 @@
-name = "QuarkVote"
+name = "ServerVote"
 main = "Trix\\Vote\\Main"
 version = "1.1.0"
 api = "6.0.0"
