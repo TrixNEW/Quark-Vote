@@ -11,6 +11,13 @@ use quark\plugin\DisablePluginException;
 use quark\plugin\PluginBase;
 use quark\scheduler\AsyncPool;
 use Throwable;
+use Trix\Vote\command\VoteCommand;
+use Trix\Vote\listener\VoteListener;
+use Trix\Vote\reward\RewardConsole;
+use Trix\Vote\reward\RewardResult;
+use Trix\Vote\task\VoteOperation;
+use Trix\Vote\task\VoteResult;
+use Trix\Vote\task\VoteTask;
 
 final class Main extends PluginBase{
 	private ?AsyncPool $pool = null;

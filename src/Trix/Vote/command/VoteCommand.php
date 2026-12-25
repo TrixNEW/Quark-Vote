@@ -2,12 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Trix\Vote;
+namespace Trix\Vote\command;
 
 use quark\command\Command;
 use quark\command\CommandExecutor;
 use quark\command\CommandSender;
 use quark\player\Player;
+use Trix\Vote\Main;
 
 final readonly class VoteCommand implements CommandExecutor{
 	public function __construct(private Main $plugin, private string $voteUrl){}

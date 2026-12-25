@@ -2,15 +2,16 @@
 
 declare(strict_types=1);
 
-namespace Trix\Vote;
+namespace Trix\Vote\task;
 
 use quark\plugin\PluginDescription;
 use quark\utils\Config;
+use Trix\Vote\Main;
 
 require ($argv[1] ?? dirname(__DIR__, 2) . "/Quark") . "/vendor/autoload.php";
-require __DIR__ . "/../src/Trix/Vote/VoteOperation.php";
-require __DIR__ . "/../src/Trix/Vote/VoteResult.php";
-require __DIR__ . "/../src/Trix/Vote/VoteTask.php";
+require __DIR__ . "/../src/Trix/Vote/task/VoteOperation.php";
+require __DIR__ . "/../src/Trix/Vote/task/VoteResult.php";
+require __DIR__ . "/../src/Trix/Vote/task/VoteTask.php";
 
 function check(bool $ok, string $message) : void{
 	if(!$ok){

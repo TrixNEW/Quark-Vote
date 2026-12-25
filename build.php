@@ -20,9 +20,8 @@ try{
 	foreach(["plugin.toml", "resources/config.toml", "LICENSE"] as $file){
 		$phar->addFile(__DIR__ . "/$file", $file);
 	}
-	foreach(glob(__DIR__ . "/src/Trix/Vote/*.php") as $file){
-		$phar->addFile($file, "src/Trix/Vote/" . basename($file));
-	}
+	$files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(__DIR__ . "/src/Trix/Vote", FilesystemIterator::SKIP_DOTS));
+	$phar->buildFromIterator(new RegexIterator($files, '/\.php$/'), __DIR__);
 	$phar->stopBuffering();
 	unset($phar);
 	if(!rename($temp, $output)){

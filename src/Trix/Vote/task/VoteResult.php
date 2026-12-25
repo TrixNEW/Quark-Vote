@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Trix\Vote;
+namespace Trix\Vote\task;
 
 enum VoteResult : string{
 	case BUSY = "busy";

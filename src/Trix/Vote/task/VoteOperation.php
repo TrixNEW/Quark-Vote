@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Trix\Vote;
+namespace Trix\Vote\task;
 
 enum VoteOperation : string{
 	case CHECK = "check";

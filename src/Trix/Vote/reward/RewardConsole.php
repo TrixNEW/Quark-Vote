@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Trix\Vote;
+namespace Trix\Vote\reward;
 
 use quark\command\Command;
 use quark\command\defaults\GiveCommand;
