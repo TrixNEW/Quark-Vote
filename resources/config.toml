@@ -1,0 +1,8 @@
+# Your server key from minecraftpocket-servers.com
+key = ""
+autoclaim = true
+vote_url = ""
+
+# Console commands without a leading slash. Keep the quotes for names with spaces.
+commands = ['give "{username}" diamond 1']
+vote_announcement = "{username} voted and received a diamond!"

@@ -1,0 +1,12 @@
+name = "QuarkVote"
+main = "Trix\\Vote\\Main"
+version = "1.0.0"
+api = "6.0.0"
+
+[commands.vote]
+description = "Check and claim your vote reward"
+usage = "/vote"
+permission = "quarkvote.command.vote"
+
+[permissions."quarkvote.command.vote"]
+default = true
