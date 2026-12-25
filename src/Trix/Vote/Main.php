@@ -4,25 +4,19 @@ declare(strict_types=1);
 
 namespace Trix\Vote;
 
-use quark\command\Command;
-use quark\command\CommandSender;
+use quark\command\PluginCommand;
 use quark\command\utils\CommandStringHelper;
-use quark\event\Listener;
-use quark\event\player\PlayerJoinEvent;
-use quark\event\player\PlayerQuitEvent;
 use quark\player\Player;
 use quark\plugin\DisablePluginException;
 use quark\plugin\PluginBase;
 use quark\scheduler\AsyncPool;
 use Throwable;
 
-final class Main extends PluginBase implements Listener{
+final class Main extends PluginBase{
 	private ?AsyncPool $pool = null;
 	private RewardConsole $console;
 	private string $key;
 	private string $announcement;
-	private string $voteUrl;
-	private bool $autoclaim;
 	/** @var list<array{string, string}> */
 	private array $commands = [];
 	/** @var array<string, array{name: string, manual: bool, task?: VoteTask}> */
@@ -61,13 +55,17 @@ final class Main extends PluginBase implements Listener{
 			$this->commands[] = [$label, $command];
 		}
 		$this->key = trim($key);
-		$this->voteUrl = $url;
 		$this->announcement = $announcement;
-		$this->autoclaim = $autoclaim;
+		$vote = $this->getCommand("vote");
+		if(!$vote instanceof PluginCommand){
+			$this->getLogger()->error("Could not find the vote command in the plugin manifest.");
+			throw new DisablePluginException();
+		}
+		$vote->setExecutor(new VoteCommand($this, $url));
 		$server = $this->getServer();
 		$this->console = new RewardConsole($server, $server->getLanguage());
 		$this->pool = new AsyncPool(2, 128, $server->getLoader(), $server->getLogger(), $server->getTickSleeper());
-		$server->getPluginManager()->registerEvents($this, $this);
+		$server->getPluginManager()->registerEvents(new VoteListener($this, $autoclaim), $this);
 	}
 
 	protected function onDisable() : void{
@@ -85,31 +83,11 @@ final class Main extends PluginBase implements Listener{
 		}
 	}
 
-	public function onJoin(PlayerJoinEvent $event) : void{
-		if($this->autoclaim && $event->getPlayer()->hasPermission("quarkvote.command.vote")){
-			$this->check($event->getPlayer(), false);
-		}
+	public function clearCooldown(Player $player) : void{
+		unset($this->cooldowns[$player->getUniqueId()->getBytes()]);
 	}
 
-	public function onQuit(PlayerQuitEvent $event) : void{
-		unset($this->cooldowns[$event->getPlayer()->getUniqueId()->getBytes()]);
-	}
-
-	public function onCommand(CommandSender $sender, Command $command, string $label, array $args) : bool{
-		if(!$sender instanceof Player){
-			$sender->sendMessage("Only players can claim votes.");
-		}elseif($args !== []){
-			return false;
-		}else{
-			if($this->voteUrl !== ""){
-				$sender->sendMessage($this->voteUrl);
-			}
-			$this->check($sender, true);
-		}
-		return true;
-	}
-
-	private function check(Player $player, bool $manual) : void{
+	public function check(Player $player, bool $manual) : void{
 		if(!$player->isAuthenticated()){
 			if($manual){
 				$player->sendMessage("Sign in to Xbox to claim vote rewards.");
@@ -144,8 +122,8 @@ final class Main extends PluginBase implements Listener{
 		}
 		$path = $this->getDataFolder() . bin2hex($uuid);
 		try{
-			$task = new VoteTask(VoteTask::CHECK, $path, $name, $this->key, $this->cooldowns[$uuid],
-				fn(string $result) => $this->checked($name, $uuid, $path, $result)
+			$task = new VoteTask(VoteOperation::CHECK, $path, $name, $this->key, $this->cooldowns[$uuid],
+				fn(VoteResult $result) => $this->checked($name, $uuid, $path, $result)
 			);
 			$this->active[$uuid] = ["name" => $id, "manual" => $manual, "task" => $task];
 			$this->pool->submitTask($task);
@@ -156,27 +134,27 @@ final class Main extends PluginBase implements Listener{
 		}
 	}
 
-	private function checked(string $name, string $uuid, string $path, string $result) : void{
+	private function checked(string $name, string $uuid, string $path, VoteResult $result) : void{
 		unset($this->active[$uuid]["task"]);
 		$player = $this->isEnabled() ? $this->getServer()->getPlayerByRawUUID($uuid) : null;
 		if($player !== null && (!$player->isConnected() || !$player->isAuthenticated() || $player->getName() !== $name ||
 			!$player->spawned || !$player->hasPermission("quarkvote.command.vote"))){
 			$player = null;
 		}
-		if($result === "reward"){
+		if($result === VoteResult::REWARD){
 			$this->reward($player, $name, $uuid, $path);
 			return;
 		}
 		$manual = $this->active[$uuid]["manual"];
 		unset($this->active[$uuid]);
-		if($result === "review"){
+		if($result === VoteResult::REVIEW){
 			$this->review($name, $path);
 		}
 		if($manual){
 			$player?->sendMessage(match($result){
-				"none" => "No vote found in the last 24 hours.",
-				"claimed" => "Your vote was already claimed.",
-				"review" => "Please contact staff to check your vote.",
+				VoteResult::NONE => "No vote found in the last 24 hours.",
+				VoteResult::CLAIMED => "Your vote was already claimed.",
+				VoteResult::REVIEW => "Please contact staff to check your vote.",
 				default => "Voting is temporarily unavailable. Try again shortly."
 			});
 		}
@@ -188,13 +166,13 @@ final class Main extends PluginBase implements Listener{
 				foreach($this->commands as $index => [$label, $command]){
 					$result = $this->isEnabled() && $player->isConnected()
 						? $this->console->dispatch($label, str_replace("{username}", $name, $command), $name)
-						: "review";
-					if($result === "full" && $index === 0){
+						: RewardResult::REVIEW;
+					if($result === RewardResult::FULL && $index === 0){
 						$player->sendMessage("Make room in your inventory, then use /vote to collect your reward.");
 						$player = null;
 						break;
 					}
-					if($result !== "sent"){
+					if($result !== RewardResult::SENT){
 						$this->review($name, $path);
 						unset($this->active[$uuid]);
 						$player->sendMessage("Please contact staff to check your vote reward.");
@@ -202,11 +180,11 @@ final class Main extends PluginBase implements Listener{
 					}
 				}
 			}
-			$operation = $player === null ? VoteTask::DEFER : VoteTask::COMPLETE;
+			$operation = $player === null ? VoteOperation::DEFER : VoteOperation::COMPLETE;
 			$this->pool->submitTask(new VoteTask($operation, $path, $name, "", 0,
-				function(string $result) use ($uuid, $name, $path) : void{
+				function(VoteResult $result) use ($uuid, $name, $path) : void{
 					unset($this->active[$uuid]);
-					if($result !== "saved"){
+					if($result !== VoteResult::SAVED){
 						$this->review($name, $path);
 					}
 				}
@@ -216,7 +194,15 @@ final class Main extends PluginBase implements Listener{
 			$this->review($name, $path);
 			return;
 		}
-		if($player !== null && $this->announcement !== ""){
+		if($player === null){
+			return;
+		}
+		try{
+			(new PlayerVoteEvent($player))->call();
+		}catch(Throwable $e){
+			$this->getLogger()->logException($e);
+		}
+		if($this->isEnabled() && $this->announcement !== ""){
 			$this->getServer()->broadcastMessage(str_replace("{username}", $name, $this->announcement));
 		}
 	}

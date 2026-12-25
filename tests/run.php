@@ -8,7 +8,8 @@ use quark\plugin\PluginDescription;
 use quark\utils\Config;
 
 require ($argv[1] ?? dirname(__DIR__, 2) . "/Quark") . "/vendor/autoload.php";
-require __DIR__ . "/../src/Trix/Vote/Main.php";
+require __DIR__ . "/../src/Trix/Vote/VoteOperation.php";
+require __DIR__ . "/../src/Trix/Vote/VoteResult.php";
 require __DIR__ . "/../src/Trix/Vote/VoteTask.php";
 
 function check(bool $ok, string $message) : void{
@@ -29,12 +30,12 @@ function curl_getinfo(\CurlHandle $curl, int $option) : int{
 	return $status;
 }
 
-function run(string $operation = VoteTask::CHECK, int $timeout = 5, bool $cancelled = false) : string{
+function run(VoteOperation $operation = VoteOperation::CHECK, int $timeout = 5, bool $cancelled = false) : string{
 	global $path;
 	$result = null;
 	$task = new VoteTask($operation, $path, "Player One", "a&b", hrtime(true) + $timeout * 1_000_000_000,
-		static function(string $value) use (&$result) : void{
-			$result = $value;
+		static function(VoteResult $value) use (&$result) : void{
+			$result = $value->value;
 		}
 	);
 	$task->cancelled = $cancelled;
@@ -68,9 +69,9 @@ try{
 	check(run() === "reward" && str_contains(end($requests), "action=post"), "Claim failed");
 	$count = count($requests);
 	check(run() === "review", "Concurrent payout");
-	check(run(VoteTask::DEFER) === "saved" && run() === "reward", "Failed to resume deferred payout");
+	check(run(VoteOperation::DEFER) === "saved" && run() === "reward", "Failed to resume deferred payout");
 	check(count($requests) === $count, "Deferred payout contacted provider again");
-	check(run(VoteTask::COMPLETE) === "saved" && !file_exists("$path.pending"), "Failed to finalize payout");
+	check(run(VoteOperation::COMPLETE) === "saved" && !file_exists("$path.pending"), "Failed to finalize payout");
 	$responses = ["1", false];
 	check(run() === "review" && is_file("$path.pending"), "Ambiguous claim was lost");
 	check(run() === "review" && count($requests) === $count + 2, "Ambiguous claim retried");

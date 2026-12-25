@@ -4,7 +4,7 @@ Quark v6 plugin for [Minecraft Pocket Servers](https://minecraftpocket-servers.c
 
 Players use /vote to check and claim a reward. Quark must report the player as authenticated, including on proxy setups. The quarkvote.command.vote permission defaults to everyone. Automatic checks on join are enabled by default. Set autoclaim to false for manual claims only.
 
-Reward commands run as console in order. Keep quotes around "{username}" for names with spaces. Put the built-in give command first so a full inventory can be retried safely. QuarkVote checks its delivery message for the intended player. For custom commands, Quark can report successful dispatch even if a handler rejects its arguments. Test them before going live. Set vote_announcement to an empty string to disable broadcasts.
+Reward commands run as console in order. Keep quotes around "{username}" for names with spaces. Put the built-in give command first so a full inventory can be retried safely. QuarkVote checks its delivery message for the intended player. For custom commands, Quark can report successful dispatch even if a handler rejects its arguments. Set vote_announcement to an empty string to disable broadcasts.
 
 ## Claim handling
 
@@ -17,9 +17,6 @@ Only a confirmed claim triggers a reward. Files in the plugin data directory are
 
 The voting API and console commands have no shared transaction. A timeout or crash can require manual reconciliation. Never replay uncertain payouts blindly.
 
-## Tests
+## Plugin API
 
-Use Quark's PHP 8.4 runtime with an installed Quark source checkout. Both tests accept the checkout directory as an optional first argument and default to a sibling Quark folder.
-
-- `php tests/run.php` simulates provider responses and checks claim recovery.
-- After building, `php tests/integration.php` loads the PHAR and uses real Quark workers with simulated players and command responses.
+Listen for `Trix\Vote\PlayerVoteEvent` and use `$event->getPlayer()` to access the voter. The event runs on the server thread after all reward commands succeed, even with announcements disabled. Deferred rewards trigger it on successful delivery. Failed or partial payouts do not trigger it. The event cannot be cancelled.

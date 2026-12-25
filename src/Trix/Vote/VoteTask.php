@@ -10,54 +10,52 @@ use quark\scheduler\AsyncTask;
 use Throwable;
 
 final class VoteTask extends AsyncTask{
-	public const string CHECK = "check";
-	public const string DEFER = "defer";
-	public const string COMPLETE = "complete";
-
+	private string $operation;
 	private static ?CurlHandle $connection = null;
 	public bool $cancelled = false;
 
-	/** @param Closure(string): void $done */
+	/** @param Closure(VoteResult): void $done */
 	public function __construct(
-		private string $operation,
+		VoteOperation $operation,
 		private string $path,
 		private string $name,
 		#[\SensitiveParameter] private string $key,
 		private int $deadline,
 		Closure $done
 	){
+		$this->operation = $operation->value;
 		$this->storeLocal("done", $done);
 	}
 
 	public function onRun() : void{
 		try{
-			$result = match($this->operation){
-				self::CHECK => $this->claim(),
-				self::DEFER => rename($this->path . ".pending", $this->path . ".ready") ? "saved" : "review",
-				self::COMPLETE => unlink($this->path . ".pending") ? "saved" : "review"
+			$result = match(VoteOperation::from($this->operation)){
+				VoteOperation::CHECK => $this->claim(),
+				VoteOperation::DEFER => rename($this->path . ".pending", $this->path . ".ready") ? VoteResult::SAVED : VoteResult::REVIEW,
+				VoteOperation::COMPLETE => unlink($this->path . ".pending") ? VoteResult::SAVED : VoteResult::REVIEW
 			};
 		}catch(Throwable){
-			$result = "review";
+			$result = VoteResult::REVIEW;
 		}
-		$this->setResult($result);
+		$this->setResult($result->value);
 	}
 
 	public function onCompletion() : void{
-		($this->fetchLocal("done"))($this->getResult());
+		($this->fetchLocal("done"))(VoteResult::from($this->getResult()));
 	}
 
-	private function claim() : string{
+	private function claim() : VoteResult{
 		if($this->cancelled || hrtime(true) >= $this->deadline){
-			return "busy";
+			return VoteResult::BUSY;
 		}
 		clearstatcache();
 		$pending = $this->path . ".pending";
 		$ready = $this->path . ".ready";
 		if(file_exists($pending)){
-			return "review";
+			return VoteResult::REVIEW;
 		}
 		if(file_exists($ready)){
-			return rename($ready, $pending) ? "reward" : "review";
+			return rename($ready, $pending) ? VoteResult::REWARD : VoteResult::REVIEW;
 		}
 
 		$query = http_build_query([
@@ -68,7 +66,7 @@ final class VoteTask extends AsyncTask{
 		], "", "&", PHP_QUERY_RFC3986);
 		$curl = self::$connection ?? curl_init();
 		if($curl === false){
-			return "error";
+			return VoteResult::ERROR;
 		}
 		self::$connection = $curl;
 		curl_reset($curl);
@@ -80,41 +78,41 @@ final class VoteTask extends AsyncTask{
 			CURLOPT_SSL_VERIFYPEER => true,
 			CURLOPT_SSL_VERIFYHOST => 2
 		])){
-			return "error";
+			return VoteResult::ERROR;
 		}
 		$endpoint = "https://minecraftpocket-servers.com/api/?";
 		$status = self::request($curl, $endpoint . $query);
 		if($this->cancelled){
-			return "busy";
+			return VoteResult::BUSY;
 		}
 		if($status !== "1"){
 			return match($status){
-				"0" => "none",
-				"2" => "claimed",
-				default => "error"
+				"0" => VoteResult::NONE,
+				"2" => VoteResult::CLAIMED,
+				default => VoteResult::ERROR
 			};
 		}
 
 		// Never replay a POST or a payout with an unknown outcome.
 		$file = fopen($pending, "xb");
 		if($file === false){
-			return "review";
+			return VoteResult::REVIEW;
 		}
 		try{
 			if(fwrite($file, $this->name) !== strlen($this->name) || !fsync($file)){
-				return "review";
+				return VoteResult::REVIEW;
 			}
 		}finally{
 			fclose($file);
 		}
 		if(!curl_setopt($curl, CURLOPT_POSTFIELDS, "")){
-			return "review";
+			return VoteResult::REVIEW;
 		}
 		$result = self::request($curl, $endpoint . "action=post&" . $query);
 		if($result === "0"){
-			return unlink($pending) ? "error" : "review";
+			return unlink($pending) ? VoteResult::ERROR : VoteResult::REVIEW;
 		}
-		return $result === "1" ? "reward" : "review";
+		return $result === "1" ? VoteResult::REWARD : VoteResult::REVIEW;
 	}
 
 	private static function request(CurlHandle $curl, #[\SensitiveParameter] string $url) : ?string{

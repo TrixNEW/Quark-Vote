@@ -28,24 +28,24 @@ final class RewardConsole extends ConsoleCommandSender{
 	}
 
 	/** Quark returns true even when give rejects the arguments or inventory is full. */
-	public function dispatch(string $label, string $line, string $name) : string{
+	public function dispatch(string $label, string $line, string $name) : RewardResult{
 		$command = $this->resolve($label);
 		$this->receipt = null;
 		try{
 			if($command === null || !$this->getServer()->dispatchCommand($this, $line)){
-				return "review";
+				return RewardResult::REVIEW;
 			}
 			if(!$command instanceof GiveCommand){
-				return "sent";
+				return RewardResult::SENT;
 			}
 			if($this->receipt?->getText() === KnownTranslationKeys::COMMANDS_GIVE_SUCCESS && $this->receipt->getParameter(2) === $name){
-				return "sent";
+				return RewardResult::SENT;
 			}
 			if($this->receipt?->getText() === TextFormat::RED . "%" . KnownTranslationKeys::QUARK_COMMAND_GIVE_NOSPACE &&
 				$this->receipt->getParameter("player") === $name){
-				return "full";
+				return RewardResult::FULL;
 			}
-			return "review";
+			return RewardResult::REVIEW;
 		}finally{
 			$this->receipt = null;
 		}

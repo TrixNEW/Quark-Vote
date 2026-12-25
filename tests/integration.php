@@ -5,6 +5,8 @@ declare(strict_types=1);
 use pocketmine\snooze\SleeperHandler;
 use quark\command\CommandSender;
 use quark\command\SimpleCommandMap;
+use quark\event\HandlerListManager;
+use quark\event\Listener;
 use quark\event\player\PlayerJoinEvent;
 use quark\event\player\PlayerQuitEvent;
 use quark\lang\KnownTranslationFactory;
@@ -24,6 +26,7 @@ use quark\utils\TextFormat;
 use Ramsey\Uuid\Uuid;
 use Ramsey\Uuid\UuidInterface;
 use Trix\Vote\Main;
+use Trix\Vote\PlayerVoteEvent;
 
 require ($argv[1] ?? dirname(__DIR__, 2) . "/Quark") . "/vendor/autoload.php";
 
@@ -56,6 +59,7 @@ $server = new class($loader) extends Server{
 		$this->sleeper = new SleeperHandler();
 		$this->log = new MainLogger(null, false, "test", new DateTimeZone("UTC"));
 	}
+	public function getPluginCommand(string $name){ return $this->map->getCommand($name); }
 	public function getCommandMap() : SimpleCommandMap{ return $this->map; }
 	public function getLoader() : ThreadSafeClassLoader{ return $this->testLoader; }
 	public function getPluginManager() : PluginManager{ return new PluginManager($this); }
@@ -104,6 +108,14 @@ try{
 	$plugin = new Main($phar, $server, $manifest, $dir, $dir, "phar://" . $file);
 	$plugin->getConfig()->set("key", "test");
 	$plugin->onEnableStateChange(true);
+	$listener = new class implements Listener{
+		/** @var list<Player> */
+		public array $votes = [];
+		public function onVote(PlayerVoteEvent $event) : void{
+			$this->votes[] = $event->getPlayer();
+		}
+	};
+	$server->getPluginManager()->registerEvents($listener, $plugin);
 	file_put_contents("$path.ready", "Player One");
 	$join = new PlayerJoinEvent($player, "");
 	$quit = new PlayerQuitEvent($player, "", "");
@@ -120,53 +132,74 @@ try{
 		clearstatcache();
 	};
 	$player->signedIn = false;
-	$plugin->onJoin($join);
+	$join->call();
 	$wait();
 	if($server->dispatches !== 0){
 		throw new RuntimeException("Unauthenticated claim");
 	}
 	$player->signedIn = true;
-	$plugin->onJoin($join);
-	$plugin->onCommand($player, $server->map->getCommand("vote"), "vote", []);
+	$join->call();
+	$server->map->getCommand("vote")->execute($player, "vote", []);
 	$wait();
-	if($server->dispatches !== 1 || $server->announcements !== 0 || !is_file("$path.ready")){
+	if($listener->votes !== [] || $server->dispatches !== 1 || $server->announcements !== 0 || !is_file("$path.ready")){
 		throw new RuntimeException("Full inventory or duplicate claim mishandled");
 	}
-	$plugin->onQuit($quit);
-	$plugin->onJoin($join);
+	$quit->call();
+	$join->call();
 	$server->online = null;
 	$wait();
-	if($server->dispatches !== 1 || !is_file("$path.ready")){
+	if($listener->votes !== [] || $server->dispatches !== 1 || !is_file("$path.ready")){
 		throw new RuntimeException("Offline payout was not deferred");
 	}
 	$server->online = $player;
 	$server->reply = "success";
-	$plugin->onQuit($quit);
-	$plugin->onJoin($join);
+	$quit->call();
+	$join->call();
 	$wait();
-	if($server->dispatches !== 2 || $server->announcements !== 1 || is_file("$path.ready")){
+	if($listener->votes !== [$player] || $server->dispatches !== 2 || $server->announcements !== 1 || is_file("$path.ready")){
 		throw new RuntimeException("Deferred reward failed");
 	}
 	file_put_contents("$path.ready", "Player One");
-	$plugin->onQuit($quit);
-	$plugin->onJoin($join);
+	$quit->call();
+	$join->call();
 	$plugin->onEnableStateChange(false);
 	clearstatcache();
-	if($server->dispatches !== 2 || !is_file("$path.ready") || is_file("$path.pending")){
+	if($listener->votes !== [$player] || $server->dispatches !== 2 || !is_file("$path.ready") || is_file("$path.pending")){
 		throw new RuntimeException("Shutdown lost or delivered a pending payout");
 	}
+	HandlerListManager::global()->unregisterAll($plugin);
+	$plugin->getConfig()->set("autoclaim", false);
+	$plugin->getConfig()->set("vote_announcement", "");
+	$plugin->onEnableStateChange(true);
+	$server->getPluginManager()->registerEvents($listener, $plugin);
+	$join->call();
+	$wait();
+	if($server->dispatches !== 2){
+		throw new RuntimeException("Autoclaim ran while disabled");
+	}
+	$server->map->getCommand("vote")->execute($player, "vote", []);
+	$wait();
+	if($listener->votes !== [$player, $player] || $server->dispatches !== 3 || $server->announcements !== 1){
+		throw new RuntimeException("Manual vote event depended on the announcement");
+	}
+	$plugin->onEnableStateChange(false);
+	HandlerListManager::global()->unregisterAll($plugin);
+	file_put_contents("$path.ready", "Player One");
+	$plugin->getConfig()->set("autoclaim", true);
+	$plugin->getConfig()->set("vote_announcement", "Voted!");
 	$plugin->getConfig()->set("commands", array_fill(0, 2, 'give "{username}" diamond 1'));
 	$plugin->onEnableStateChange(true);
+	$server->getPluginManager()->registerEvents($listener, $plugin);
 	$server->reply = "partial";
-	$plugin->onJoin($join);
+	$join->call();
 	$wait();
-	if($server->dispatches !== 4 || $server->announcements !== 1 || !is_file("$path.pending") || is_file("$path.ready")){
+	if($listener->votes !== [$player, $player] || $server->dispatches !== 5 || $server->announcements !== 1 || !is_file("$path.pending") || is_file("$path.ready")){
 		throw new RuntimeException("Partial payout was announced or queued for replay");
 	}
-	$plugin->onQuit($quit);
-	$plugin->onJoin($join);
+	$quit->call();
+	$join->call();
 	$wait();
-	if($server->dispatches !== 4){
+	if($listener->votes !== [$player, $player] || $server->dispatches !== 5){
 		throw new RuntimeException("Partial payout was repeated");
 	}
 	echo "Packaged plugin checks passed\n";
