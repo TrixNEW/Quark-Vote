@@ -16,8 +16,9 @@ use quark\permission\DefaultPermissions;
 use quark\permission\Permission;
 use quark\permission\PermissionManager;
 use quark\player\Player;
-use quark\plugin\PharPluginLoader;
+use quark\plugin\PluginDescription;
 use quark\plugin\PluginManager;
+use quark\plugin\ScriptPluginLoader;
 use quark\Server;
 use quark\thread\ThreadManager;
 use quark\thread\ThreadSafeClassLoader;
@@ -35,10 +36,9 @@ quark\pulse\internal\PulseZones::init();
 DefaultPermissions::registerCorePermissions();
 $loader = new ThreadSafeClassLoader();
 $loader->register();
-$phar = new PharPluginLoader($loader);
-$file = realpath(__DIR__ . "/../build/QuarkVote.phar");
-$manifest = $phar->getPluginDescription($file);
-$phar->loadPlugin("phar://" . $file, $manifest);
+$root = dirname(__DIR__);
+$manifest = new PluginDescription(file_get_contents("$root/plugin.toml"));
+$loader->addPath($manifest->getSrcNamespacePrefix(), "$root/src");
 foreach($manifest->getPermissions() as $group){
 	foreach($group as $permission){
 		PermissionManager::getInstance()->addPermission($permission);
@@ -105,7 +105,7 @@ mkdir($dir);
 $path = $dir . "/" . str_repeat("0", 32);
 try{
 	$server->online = $player;
-	$plugin = new Main($phar, $server, $manifest, $dir, $dir, "phar://" . $file);
+	$plugin = new Main(new ScriptPluginLoader(), $server, $manifest, $dir, $dir, $root);
 	$plugin->getConfig()->set("key", "test");
 	$plugin->onEnableStateChange(true);
 	$listener = new class implements Listener{
@@ -202,7 +202,7 @@ try{
 	if($listener->votes !== [$player, $player] || $server->dispatches !== 5){
 		throw new RuntimeException("Partial payout was repeated");
 	}
-	echo "Packaged plugin checks passed\n";
+	echo "Plugin integration checks passed\n";
 }finally{
 	if(isset($plugin) && $plugin->isEnabled()){
 		$plugin->onEnableStateChange(false);

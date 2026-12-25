@@ -1,6 +1,6 @@
 # QuarkVote
 
-Quark v6 plugin for [Minecraft Pocket Servers](https://minecraftpocket-servers.com/help/api/). Run `php -d phar.readonly=0 build.php` with PHP 8.4 and copy `build/QuarkVote.phar` into the server's plugins directory. Start Quark once to generate the plugin configuration. The plugin disables itself until you set `key` in the server's QuarkVote/config.toml. Keep the key out of the source tree. Set vote_url to your listing and restart Quark.
+Quark v6 plugin for [Minecraft Pocket Servers](https://minecraftpocket-servers.com/help/api/). After installing QuarkVote, start Quark once to generate the plugin configuration. The plugin disables itself until you set `key` in the server's QuarkVote/config.toml. Keep the key out of the source tree. Set vote_url to your listing and restart Quark.
 
 Players use /vote to check and claim a reward. Quark must report the player as authenticated, including on proxy setups. The quarkvote.command.vote permission defaults to everyone. Automatic checks on join are enabled by default. Set autoclaim to false for manual claims only.
 
