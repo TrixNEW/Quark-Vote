@@ -15,6 +15,7 @@ final class VoteTask extends AsyncTask{
 	public const string COMPLETE = "complete";
 
 	private static ?CurlHandle $connection = null;
+	public bool $cancelled = false;
 
 	/** @param Closure(string): void $done */
 	public function __construct(
@@ -22,7 +23,7 @@ final class VoteTask extends AsyncTask{
 		private string $path,
 		private string $name,
 		#[\SensitiveParameter] private string $key,
-		private float $deadline,
+		private int $deadline,
 		Closure $done
 	){
 		$this->storeLocal("done", $done);
@@ -46,6 +47,9 @@ final class VoteTask extends AsyncTask{
 	}
 
 	private function claim() : string{
+		if($this->cancelled || hrtime(true) >= $this->deadline){
+			return "busy";
+		}
 		clearstatcache();
 		$pending = $this->path . ".pending";
 		$ready = $this->path . ".ready";
@@ -54,9 +58,6 @@ final class VoteTask extends AsyncTask{
 		}
 		if(file_exists($ready)){
 			return rename($ready, $pending) ? "reward" : "review";
-		}
-		if(microtime(true) >= $this->deadline){
-			return "busy";
 		}
 
 		$query = http_build_query([
@@ -83,6 +84,9 @@ final class VoteTask extends AsyncTask{
 		}
 		$endpoint = "https://minecraftpocket-servers.com/api/?";
 		$status = self::request($curl, $endpoint . $query);
+		if($this->cancelled){
+			return "busy";
+		}
 		if($status !== "1"){
 			return match($status){
 				"0" => "none",

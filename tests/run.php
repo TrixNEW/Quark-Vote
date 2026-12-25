@@ -29,14 +29,15 @@ function curl_getinfo(\CurlHandle $curl, int $option) : int{
 	return $status;
 }
 
-function run(string $operation = VoteTask::CHECK, float $timeout = 5) : string{
+function run(string $operation = VoteTask::CHECK, int $timeout = 5, bool $cancelled = false) : string{
 	global $path;
 	$result = null;
-	$task = new VoteTask($operation, $path, "Player One", "a&b", microtime(true) + $timeout,
+	$task = new VoteTask($operation, $path, "Player One", "a&b", hrtime(true) + $timeout * 1_000_000_000,
 		static function(string $value) use (&$result) : void{
 			$result = $value;
 		}
 	);
+	$task->cancelled = $cancelled;
 	$task->onRun();
 	$task->onCompletion();
 	return $result;
@@ -52,6 +53,7 @@ $requests = [];
 $status = 200;
 try{
 	check(run(timeout: -1) === "busy" && $requests === [], "Expired task sent a request");
+	check(run(cancelled: true) === "busy" && $requests === [], "Cancelled task sent a request");
 	$responses = ["0", "2", "1x", false];
 	foreach(["none", "claimed", "error", "error"] as $expected){
 		check(run() === $expected, "Unexpected status for $expected");
